@@ -5,3 +5,5 @@ tsm_items.csv
 replay_cache.pkl
 ResalePrices.lua
 *.tmp
+ResellOdds.lua
+odds/

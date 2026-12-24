@@ -6,7 +6,7 @@ on:
     workflows: [hourly]
     types: [completed]
   push:
-    paths: [resale.py, exits.py, .github/workflows/prices.yml]
+    paths: [resale.py, exits.py, resell_odds.py, resell_odds_model.pkl, .github/workflows/prices.yml]
   workflow_dispatch:
 permissions:
   contents: write
@@ -52,6 +52,18 @@ jobs:
           gh release upload prices ResalePrices.lua --clobber
           printf '%s built %s\n%s\n' "$(git rev-parse HEAD)" "$(date -u +%FT%TZ)" "$(cat summary.txt)" > notes.txt
           gh release edit prices --notes-file notes.txt
+      # 2026-12-24: the "Fast resells" table (resell_odds.py). Its own steps after the price list is out: if it fails,
+      # the price list is already published and the old table stays up. Library versions = the ones the model was made with.
+      - name: Build and publish the resell odds
+        if: steps.check.outputs.skip != '1'
+        continue-on-error: true
+        run: |
+          python3 -m venv odds
+          odds/bin/pip install -q numpy==2.5.5 scikit-learn==1.10.0
+          rm -f ResellOdds.lua
+          odds/bin/python resell_odds.py
+          tail -1 ResellOdds.lua | grep -qx 'VendorSnipeOddsWhole = true'
+          gh release upload prices ResellOdds.lua --clobber
       - name: Save the safety check's answers
         if: steps.check.outputs.skip != '1'
         uses: actions/cache/save@v4
