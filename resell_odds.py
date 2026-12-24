@@ -71,7 +71,20 @@ def table(recs, models, static, hour):
         P.append(models[0].predict(F)); Hh.append(np.expm1(models[1].predict(F)))
     return [ids[j] for j in J], m.astype(int), qd[J], np.array(P).T, np.array(Hh).T
 
-def lua(rows, t, suffix):
+DECKS = {19228: (19227, 19230, 19231, 19232, 19233, 19234, 19235, 19236), 19257: tuple(range(19258, 19266)),   # deck: its 8 cards
+         19277: (19276, 19278, 19279, 19280, 19281, 19282, 19283, 19284), 19267: tuple(range(19268, 19276))}
+def decks(recs):
+    """per Darkmoon deck: what buyers paid (middle of the week's real sales), how many sold, each card's middle cheapest price of the week.
+    Real sale = at most 2% over the cheapest an hour before, as in the backtest (WOW/ah/visit_strategy/decks.py)"""
+    recs, ids = recs[-(W + 1):], set(DECKS) | {c for cs in DECKS.values() for c in cs}
+    low = [{b[0]: b[1] for b in r["book"] if b[0] in ids} for r in recs]; out = {}
+    for d, cs in DECKS.items():
+        paid = [p for k in range(1, len(recs)) for i, u, p in recs[k]["sold"] if i == d and 0 < p <= 1.02 * low[k - 1].get(d, 0) for _ in range(u)]
+        week = {c: [x[c] for x in low[1:] if x.get(c)] for c in cs}
+        if paid and all(week.values()): out[d] = (int(np.median(paid)), len(paid), {c: int(np.median(v)) for c, v in week.items()})
+    return out
+
+def lua(rows, t, suffix, dk=None):
     key = lambda i: f'["{i}"]' if isinstance(i, str) else f"[{i}]"
     out = []
     for i, m, q, p, h in zip(*rows):
@@ -80,7 +93,8 @@ def lua(rows, t, suffix):
     return (f"-- made by resell_odds.py {time.strftime('%Y-%m-%d %H:%M')}: [item] or [\"item:version\"] = {{sell price, units a buy takes at most, "
             "profit share x1000 when bought at 80,70,...,10% of the sell price, hours to resell x10 at the same prices}\n"
             f"VendorSnipeOdds = {{t = {t}, items = {{\n" + ",\n".join(out) + "\n},\n-- the auction list's suffix number -> the version numbers it can be\nsuffix = {"
-            + ",".join(f"[{s}]={{{','.join(str(b) for b in bs)}}}" for s, bs in sorted(suffix.items())) + "}}\nVendorSnipeOddsWhole = true\n"), len(out)
+            + ",".join(f"[{s}]={{{','.join(str(b) for b in bs)}}}" for s, bs in sorted(suffix.items())) + "},\n-- deck = {what buyers paid, sales in 7 days, {[card] = its usual price}}\ndecks = {"
+            + ",".join(f"[{d}]={{{p},{n},{{{','.join(f'[{c}]={v}' for c, v in cs.items())}}}}}" for d, (p, n, cs) in (dk or {}).items()) + "}}\nVendorSnipeOddsWhole = true\n"), len(out)
 
 def load(n=W + 12):
     recs = []
@@ -94,6 +108,6 @@ if __name__ == "__main__":
     for s, b in zip(z["sfx"], z["sfxb"]): suffix.setdefault(int(s), []).append(int(b))
     recs = load(); t = recs[-1]["t"]
     rows = table(recs, pickle.loads((HERE / "resell_odds_model.pkl").read_bytes()), st, time.gmtime(t + 3600).tm_hour)
-    text, n = lua(rows, t, suffix)
+    dk = decks(recs); text, n = lua(rows, t, suffix, dk)
     if n < 300: sys.exit(f"only {n} items: something is wrong, nothing written")
-    OUT.write_text(text, encoding="utf-8"); print(f"resell odds: {n} items of {len(rows[0])}, record {time.strftime('%m-%d %H:%M', time.gmtime(t))} UTC, {len(text) // 1024} KB")
+    OUT.write_text(text, encoding="utf-8"); print(f"decks: {len(dk)}; resell odds: {n} items of {len(rows[0])}, record {time.strftime('%m-%d %H:%M', time.gmtime(t))} UTC, {len(text) // 1024} KB")
